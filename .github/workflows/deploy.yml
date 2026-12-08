@@ -1,0 +1,86 @@
+name: Deploy
+
+# Every push to main goes live. Nothing is built or uploaded by hand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # lets you re-deploy the current main from the Actions tab
+
+# Deploys are serialised rather than cancelled: cutting one off halfway
+# could leave a migration applied with no Worker that understands it.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  # The API goes first, and the sites wait on it — a freshly built frontend
+  # should never be live against an API that predates it.
+  api:
+    name: API Worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+        working-directory: api
+      - run: npm test
+        working-directory: api
+
+      # Idempotent: D1 records which migrations have run, so this is a
+      # no-op on a push that didn't add one.
+      - name: Apply D1 migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: api
+          command: d1 migrations apply shree-consultancy --remote
+
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: api
+          command: deploy
+
+  # Both sites build and deploy identically — static export to ./out, then
+  # an assets-only Worker upload.
+  sites:
+    name: ${{ matrix.app }}
+    needs: api
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [public-site, admin-dashboard]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci
+        working-directory: ${{ matrix.app }}
+
+      - run: npm run build
+        working-directory: ${{ matrix.app }}
+        env:
+          # NEXT_PUBLIC_* values are baked into the bundle at build time,
+          # so they have to be set here, not on the Worker. They are public
+          # URLs, not secrets — set them under
+          # Settings -> Secrets and variables -> Actions -> Variables.
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_ADMIN_URL: ${{ vars.NEXT_PUBLIC_ADMIN_URL }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: ${{ matrix.app }}
+          command: deploy

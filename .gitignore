@@ -25,8 +25,11 @@ next-env.d.ts
 .env.production
 .env.development
 
-# Vercel
-.vercel
+# Cloudflare / Wrangler
+# .dev.vars holds real local secrets for `wrangler dev`; .dev.vars.example
+# is the committed template.
+.dev.vars
+.wrangler/
 
 # Turborepo (harmless to keep even if you don't adopt it)
 .turbo

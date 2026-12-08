@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { formatINR } from '../lib/mockData';
+import { api } from '../lib/api';
+import { useResource } from '../lib/useResource';
 import { useCanWrite } from './RoleContext';
 
 const STATUS_STYLE = {
@@ -11,7 +13,7 @@ const STATUS_STYLE = {
   paid: 'text-fg/60 border-fg/20',
 };
 
-// Prisma returns the joined project; flatten it to what the table renders.
+// The API returns the joined project; flatten it to what the table renders.
 function toRow(inv) {
   return {
     id: inv.id,
@@ -24,16 +26,18 @@ function toRow(inv) {
   };
 }
 
-export default function InvoiceList({ initialInvoices = [] }) {
+export default function InvoiceList() {
   const canWrite = useCanWrite();
-  const [invoices, setInvoices] = useState(() => initialInvoices.map(toRow));
+  const [invoices, setInvoices, loadError] = useResource('/invoices', (data) =>
+    (data.invoices || []).map(toRow)
+  );
   const [error, setError] = useState('');
 
   async function markPaid(id) {
     const previous = invoices;
     setInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, status: 'paid' } : inv)));
     try {
-      const res = await fetch(`/api/invoices/${id}`, {
+      const res = await api(`/invoices/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'paid' }),
@@ -46,13 +50,15 @@ export default function InvoiceList({ initialInvoices = [] }) {
     }
   }
 
+  if (!invoices) return <p className="text-xs text-fg/30">loading invoices…</p>;
+
   const totalOutstanding = invoices
     .filter((inv) => inv.status === 'sent' || inv.status === 'overdue')
     .reduce((sum, inv) => sum + inv.amount, 0);
 
   return (
     <div>
-      {error && <p className="mb-4 text-xs text-warn">{error}</p>}
+      {(error || loadError) && <p className="mb-4 text-xs text-warn">{error || loadError}</p>}
 
       <div className="mb-4 flex items-center justify-between">
         <p className="text-xs tracking-wide text-fg/40">Accounts receivable</p>

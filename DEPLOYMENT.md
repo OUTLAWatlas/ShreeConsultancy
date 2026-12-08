@@ -1,250 +1,243 @@
 # Deployment
 
-Four pieces deploy independently:
+Everything runs on Cloudflare, and every push to `main` deploys itself.
 
 | Piece | What it is | Goes to | Cost |
 |---|---|---|---|
-| `backend` | Express + Prisma API, owns Postgres | Railway | ~$5/mo |
-| `public-site` | Next.js marketing site | Vercel | free |
-| `admin-dashboard` | Next.js internal console | Vercel (second project) | free |
+| `api` | Hono Worker, owns D1 + R2 | Cloudflare Workers | free |
+| `public-site` | Static export, client-rendered | Workers static assets | free |
+| `admin-dashboard` | Static export, client-rendered | Workers static assets | free |
 | `automations/*` | Two scheduled scripts | GitHub Actions | free |
 
-Plus Cloudflare (domain + R2 file storage) and Resend (email).
+Plus Resend for email (free to 3,000/mo) and the domain (~$10/year).
 
-**Deploy in the order below.** `backend` has to exist before the frontends have anything to point at, and the domain has to exist before you can set the final URLs.
+**Do steps 1–5 once, by hand. After that you never deploy again — you
+push.** The order matters: the Cloudflare resources have to exist before
+the first deploy can bind to them.
 
 ---
 
 ## 0. Before you start
 
-Generate the three secrets now and keep them somewhere safe — you'll paste each into more than one place, and they must match exactly:
-
 ```bash
-openssl rand -hex 32   # SESSION_SECRET      (admin-dashboard only)
-openssl rand -hex 32   # BACKEND_API_KEY     (backend + admin-dashboard)
-openssl rand -hex 32   # AUTOMATION_TOKEN    (backend + GitHub Actions)
+npm install -g wrangler     # or use npx wrangler everywhere below
+wrangler login              # opens a browser, authorises this machine
 ```
 
-A mismatch in `BACKEND_API_KEY` is the single most common cause of "the dashboard loads but every tab is empty" — it means every backend call is returning 401.
+Generate the two shared secrets now and keep them somewhere safe:
+
+```bash
+openssl rand -hex 32   # SESSION_SECRET    (the Worker only)
+openssl rand -hex 32   # AUTOMATION_TOKEN  (the Worker + GitHub Actions)
+```
+
+`AUTOMATION_TOKEN` has to match in both places or the nightly jobs 401.
 
 ---
 
-## 1. Domain (Cloudflare)
+## 1. Domain
 
-1. Buy `shreeconsultancy.com` at **Cloudflare Registrar** (dash.cloudflare.com → Domain Registration). It sells at cost with no renewal markup, and you need a Cloudflare account for R2 anyway.
-2. Once it's registered, Cloudflare is already its DNS provider — nothing to transfer.
+Buy `shreeconsultancy.com` at **Cloudflare Registrar**
+(dash.cloudflare.com → Domain Registration). It sells at cost with no
+renewal markup, and Cloudflare is then already its DNS provider — nothing
+to transfer.
 
-You'll add three DNS records later, once you know where each service lives:
+Nothing to configure yet. Step 5 attaches each subdomain to its Worker,
+and Cloudflare writes the DNS records itself:
 
-| Subdomain | Points at |
+| Subdomain | Worker |
 |---|---|
-| `shreeconsultancy.com` | Vercel (public site) |
-| `admin.shreeconsultancy.com` | Vercel (admin dashboard) |
-| `api.shreeconsultancy.com` | Railway (backend) |
-
-> **Turn the orange cloud OFF (DNS only)** for all three. Vercel and Railway terminate TLS themselves; proxying through Cloudflare on top causes redirect loops and certificate-issuance failures.
+| `shreeconsultancy.com` | `shree-consultancy-site` |
+| `admin.shreeconsultancy.com` | `shree-consultancy-admin` |
+| `api.shreeconsultancy.com` | `shree-consultancy-api` |
 
 ---
 
-## 2. Object storage (Cloudflare R2)
+## 2. Database and file storage
 
-Optional at this stage — **everything else works without it.** PDFs still generate and download, email still sends. Only CAD uploads, persisting generated PDFs, and attaching a stored file to an email need it, and each fails with a clear message until it's configured.
+```bash
+cd api
+wrangler d1 create shree-consultancy
+wrangler r2 bucket create shree-consultancy-files
+```
 
-1. dash.cloudflare.com → **R2** → enable it (a payment method may be required even though usage stays inside the free 10GB tier; R2 charges nothing for egress, which is the cost that would otherwise matter here).
-2. **Create bucket** — lowercase and hyphens, e.g. `shree-consultancy-files`. Location: Automatic.
-3. **Manage R2 API Tokens** → **Create Account API Token**:
-   - Permissions: **Object Read & Write**
-   - Apply to **specific buckets** → just the one you created
-4. Copy all three values it shows you — **the secret is shown exactly once**:
-   - Access Key ID
-   - Secret Access Key
-   - S3 API endpoint (`https://<account-id>.r2.cloudflarestorage.com`)
+`d1 create` prints a `database_id`. **Paste it into `api/wrangler.toml`**
+over `REPLACE_WITH_D1_DATABASE_ID` and commit that — it's an identifier,
+not a secret.
 
-No bucket CORS setup is needed: only the backend talks to R2, never the browser. The bucket stays private — downloads go through short-lived signed URLs the backend generates.
+R2 asks for a payment method the first time even though this stays inside
+the free 10GB. There are no R2 API tokens to create and no bucket CORS to
+configure: the bucket is bound to the Worker directly, and the browser
+never talks to it. Downloads go through a short-lived signed link from the
+Worker, so the bucket stays private.
+
+Then create the tables:
+
+```bash
+wrangler d1 migrations apply shree-consultancy --remote
+```
 
 ---
 
 ## 3. Email (Resend)
 
 1. Sign up at resend.com and add `shreeconsultancy.com` as a domain.
-2. It gives you DKIM/SPF records — add them in Cloudflare DNS (these **do** stay DNS-only too).
+2. It gives you DKIM/SPF records — add them in Cloudflare DNS.
 3. Wait for verification, then create an API key.
 
-Until the domain is verified you can only send to your own address, which is enough to test with.
+Until the domain is verified you can only send to your own address, which
+is enough to test with.
 
 ---
 
-## 4. Backend + Postgres (Railway)
+## 4. The Worker's secrets
 
-1. railway.app → **New Project** → **Deploy from GitHub repo** → pick this repo.
-2. In the service settings, set **Root Directory** to `backend`. Without this Railway tries to build the repo root and fails.
-3. Add a database: **New** → **Database** → **PostgreSQL**. Railway injects `DATABASE_URL` into the service automatically — don't paste one by hand.
-4. Set the remaining variables (service → **Variables**):
-
-```
-BACKEND_API_KEY=<the one you generated>
-AUTOMATION_TOKEN=<the one you generated>
-PUBLIC_SITE_URL=https://shreeconsultancy.com
-RESEND_API_KEY=<from Resend>
-EMAIL_FROM=Shree Consultancy <billing@shreeconsultancy.com>
-
-# only if you did step 2
-STORAGE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
-STORAGE_REGION=auto
-STORAGE_BUCKET=shree-consultancy-files
-STORAGE_ACCESS_KEY_ID=<from R2>
-STORAGE_SECRET_ACCESS_KEY=<from R2>
-```
-
-`PORT` is injected by Railway; the server already reads it.
-
-5. **Run the migrations.** From the Railway service's shell (or locally with `DATABASE_URL` pointed at the Railway database):
+From `api/`:
 
 ```bash
-npx prisma migrate deploy
+wrangler secret put SESSION_SECRET      # the one you generated
+wrangler secret put AUTOMATION_TOKEN    # the one you generated
+wrangler secret put RESEND_API_KEY
+wrangler secret put EMAIL_FROM          # e.g. Shree Consultancy <billing@shreeconsultancy.com>
 ```
 
-Use `migrate deploy`, not `migrate dev` — `dev` can prompt and, worse, offers to reset the database.
+These live only in Cloudflare — never in the repo, never in a build.
 
-6. **Seed the reference data** (team members and sample rows), optional but gives the Team tab content:
+The two public URLs the Worker needs are in `api/wrangler.toml` under
+`[vars]`, because they aren't secret. They are the **CORS allowlist and
+the CSRF check**: if `ADMIN_URL` doesn't exactly match the dashboard's
+real origin, every tab comes back empty.
+
+Deploy it once by hand so the subdomains in step 5 have something to
+attach to:
 
 ```bash
-npm run seed
+wrangler deploy
+curl https://shree-consultancy-api.<your-subdomain>.workers.dev/health
 ```
-
-7. **Create your login** — no account ships with this codebase:
-
-```bash
-npm run create-admin -- you@shreeconsultancy.com "a strong password" "Your Name"
-```
-
-Add read-only accounts with a fourth argument:
-
-```bash
-npm run create-admin -- viewer@shreeconsultancy.com "their password" "Their Name" viewer
-```
-
-8. Railway → **Settings** → **Networking** → **Custom Domain** → `api.shreeconsultancy.com`. It gives you a CNAME target; add it in Cloudflare (DNS only).
-
-9. Verify: `curl https://api.shreeconsultancy.com/health` → `{"ok":true}`
 
 ---
 
-## 5. Public site (Vercel)
+## 5. Automatic deploys, and the domains
 
-1. vercel.com → **Add New** → **Project** → import this repo.
-2. **Root Directory**: `public-site`. Framework preset: Next.js (auto-detected).
-3. Environment variables:
+**Settings → Secrets and variables → Actions**, on this repo.
 
-```
-NEXT_PUBLIC_API_URL=https://api.shreeconsultancy.com
-NEXT_PUBLIC_ADMIN_URL=https://admin.shreeconsultancy.com
-NEXT_PUBLIC_SITE_URL=https://shreeconsultancy.com
-```
+Secrets:
 
-These are `NEXT_PUBLIC_*`, meaning they are **baked into the browser bundle** — correct here (they're all public URLs), but never put a secret behind that prefix.
-
-4. Deploy, then **Settings → Domains** → add `shreeconsultancy.com` and follow the DNS instructions.
-
-5. **Add the globe texture.** The globe looks for `/textures/earth.jpg` in `public-site/public/`. Without it the globe still renders as a wireframe (it degrades deliberately), but with it you get the full effect. Any equirectangular Earth image works — NASA's public-domain *Blue Marble* at 2048×1024 is the usual choice. Commit it to `public-site/public/textures/earth.jpg`.
-
----
-
-## 6. Admin dashboard (Vercel, second project)
-
-A **separate Vercel project** pointed at the same repo. This is deliberate: the public site's bundle must never contain admin code, and separate projects make that structural rather than a matter of discipline.
-
-1. **Add New** → **Project** → same repo → **Root Directory**: `admin-dashboard`.
-2. Environment variables:
-
-```
-SESSION_SECRET=<the one you generated>
-BACKEND_URL=https://api.shreeconsultancy.com
-BACKEND_API_KEY=<must match backend exactly>
-```
-
-`BACKEND_API_KEY` has no `NEXT_PUBLIC_` prefix — it's server-only and never reaches the browser.
-
-3. **Settings → Domains** → `admin.shreeconsultancy.com`.
-4. Sign in at `https://admin.shreeconsultancy.com/login` with the account from step 4.7.
-
----
-
-## 7. Scheduled jobs (GitHub Actions)
-
-Both workflows already exist in `.github/workflows/`. They need two repository secrets:
-
-**Settings → Secrets and variables → Actions → New repository secret**
-
-| Secret | Value |
+| Secret | Where to get it |
 |---|---|
-| `BACKEND_URL` | `https://api.shreeconsultancy.com` |
-| `AUTOMATION_TOKEN` | must match the backend's exactly |
+| `CLOUDFLARE_API_TOKEN` | dash.cloudflare.com → My Profile → API Tokens → **Create Token** → "Edit Cloudflare Workers" template, then add **D1: Edit** |
+| `CLOUDFLARE_ACCOUNT_ID` | the Workers & Pages overview page, right-hand sidebar |
+| `BACKEND_URL` | `https://api.shreeconsultancy.com` (used by the two cron jobs) |
+| `AUTOMATION_TOKEN` | must match the Worker's exactly |
 
-| Workflow | Schedule | What it does |
-|---|---|---|
-| `dunning.yml` | 03:30 UTC daily (09:00 IST) | Sends invoice reminders at 3 days before due, on the due date, and 5 days overdue |
-| `tender-scraper.yml` | 20:30 UTC daily (02:00 IST) | Pulls new tenders into the Tender Inbox |
+Variables (not secrets — these get baked into the browser bundles):
 
-Both have `workflow_dispatch`, so you can trigger a run by hand from the Actions tab to test.
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://api.shreeconsultancy.com` |
+| `NEXT_PUBLIC_ADMIN_URL` | `https://admin.shreeconsultancy.com` |
+| `NEXT_PUBLIC_SITE_URL` | `https://shreeconsultancy.com` |
 
-> **The scraper will find nothing until you configure it.** `automations/tender-scraper/portals.js` ships with placeholder URLs and invented CSS selectors. You need to open each real portal, inspect its listing markup, and fill in the real values. It deliberately does not attempt to get past logins or CAPTCHAs — see that folder's README.
+Now push to `main` (or **Actions → Deploy → Run workflow**). That runs the
+Worker's tests, applies any new migration, deploys the Worker, then builds
+both sites and uploads them. From here on, that is the whole deployment
+process.
 
-> GitHub disables scheduled workflows on repositories with no activity for 60 days. If the jobs go quiet, check that first.
+Finally, attach the domains. For each of the three Workers:
+dash.cloudflare.com → **Workers & Pages** → the Worker → **Settings** →
+**Domains & Routes** → **Add** → **Custom domain**. Cloudflare issues the
+certificate and writes the DNS record itself — there is no orange-cloud
+decision to make here, unlike pointing a domain at a third-party host.
 
 ---
 
-## 8. Post-deploy checks
+## 6. Create your login
 
-Work through these in order — each depends on the ones above it:
+No account ships with this codebase. From `api/`:
+
+```bash
+npm run hash-password -- you@shreeconsultancy.com admin "Your Name"
+```
+
+It prompts for the password and prints an SQL statement. Run that:
+
+```bash
+wrangler d1 execute shree-consultancy --remote --command "<the printed SQL>"
+```
+
+The password is never passed as an argument, so it stays out of your shell
+history. Read-only accounts take `viewer` instead of `admin`. Re-running
+it for an existing email resets that password.
+
+The **Team** tab reads the org chart from the `TeamMember` table, which
+starts empty — add rows the same way when you want content there.
+
+---
+
+## 7. Post-deploy checks
+
+In order; each depends on the ones above it.
 
 - [ ] `curl https://api.shreeconsultancy.com/health` → `{"ok":true}`
-- [ ] Public site loads at the apex domain; the theme toggle flips sun/moon and survives a refresh
+- [ ] Public site loads at the apex domain; the theme toggle survives a refresh
 - [ ] Submit the intake form → a new card appears in the dashboard's **New Leads** column
-- [ ] Sign in to the dashboard; all four tabs show real data (not empty)
+- [ ] Sign in to the dashboard; all four tabs load (empty is fine, an error is not)
 - [ ] Drag a pipeline card to another stage, refresh — it stayed
-- [ ] Open a project → **Generate Proposal PDF** → it downloads *and* appears under **Files** (the second half needs R2)
-- [ ] **Send to Client** with your own address as recipient → email arrives with the attachment
-- [ ] Trigger `dunning.yml` by hand → it completes green
+- [ ] Open a project → **Generate Proposal PDF** → it downloads *and* appears under **Files**
+- [ ] **Send to Client** with your own address → email arrives with the attachment
+- [ ] Trigger `dunning.yml` by hand from the Actions tab → it completes green
 - [ ] Sign in as a `viewer` account → write controls are gone, tabs still readable
+
+If the dashboard loads but every tab errors, it is almost always
+`ADMIN_URL` in `api/wrangler.toml` not matching the dashboard's real
+origin — the browser's console will show a CORS failure.
 
 ---
 
-## Keeping environments in sync
+## Keeping things in sync
 
-The thing that breaks quietly: a secret rotated in one place and not the other.
+The failure mode is a value changed in one place and not the other.
 
 | Value | Lives in |
 |---|---|
-| `BACKEND_API_KEY` | Railway **and** admin-dashboard's Vercel project |
-| `AUTOMATION_TOKEN` | Railway **and** GitHub Actions secrets |
-| `PUBLIC_SITE_URL` (backend) | must equal the public site's real origin, or the intake form's CORS preflight fails |
-| `SESSION_SECRET` | admin-dashboard only — **changing it signs everyone out immediately** |
+| `AUTOMATION_TOKEN` | the Worker's secrets **and** GitHub Actions secrets |
+| `ADMIN_URL` / `PUBLIC_SITE_URL` (`api/wrangler.toml`) | must equal each site's real origin, or CORS rejects the browser |
+| `NEXT_PUBLIC_API_URL` (GitHub variable) | must equal the Worker's real origin |
+| `SESSION_SECRET` | the Worker only — **changing it signs everyone out immediately**, and invalidates every outstanding file-download link |
 
 ---
 
 ## Rough running cost
 
-| Service | Cost |
-|---|---|
-| Railway (backend + Postgres) | ~$5/mo |
-| Vercel × 2 | free (Hobby) |
-| GitHub Actions | free |
-| Cloudflare R2 | free under 10GB, no egress charges |
-| Resend | free to 3,000 emails/mo |
-| Domain | ~$10–15/year |
+| Service | Free allowance | This app |
+|---|---|---|
+| Workers (the API) | 100,000 requests/day | nowhere near it |
+| Workers static assets | unmetered | both sites |
+| D1 | 5GB, 5M row reads + 100k writes/day | nowhere near it |
+| R2 | 10GB stored, no egress charges | depends on CAD files |
+| GitHub Actions | 2,000 min/mo on private repos | a few min/day |
+| Resend | 3,000 emails/mo | nowhere near it |
 
-**~$5/month plus the domain**, until real traffic.
+**$0/month plus the domain**, until real traffic. The only line that can
+realistically grow is R2 storage, at $0.015/GB/month past the first 10GB.
 
-> Vercel's Hobby plan is for non-commercial use. A consultancy's own marketing site is a commercial use, so plan on Vercel Pro ($20/mo) — or host the two frontends on Railway alongside the backend, which the Dockerfile pattern already supports.
+What this replaced cost about $5/month for a Node host and its Postgres,
+which had to stay running whether anyone used it or not.
 
 ---
 
 ## What isn't set up
 
-Deliberately out of scope so far, in rough priority order:
+Deliberately out of scope, in rough priority order:
 
-1. **Backups.** Railway's Postgres has its own snapshot settings — turn them on. Nothing in this repo backs the database up for you.
-2. **Error tracking.** No Sentry or equivalent; failures surface in Railway/Vercel logs only.
-3. **Rate limiting across instances.** Login and lead-form limits are in-memory, so they reset on restart and don't coordinate between multiple instances. Fine on one instance, worth moving to Upstash if that changes.
-4. **Staging environment.** One environment only. Vercel builds every PR as a preview, but those previews point at production's backend.
+1. **Backups.** `wrangler d1 export shree-consultancy --remote --output=backup.sql`
+   dumps the database; nothing in this repo runs that for you. Worth a
+   scheduled workflow once there's real data in it.
+2. **Error tracking.** No Sentry; failures surface in `wrangler tail` and
+   the Workers dashboard's logs only (`[observability]` is on, so the last
+   few days are queryable there).
+3. **Staging environment.** One environment only. CI builds every PR, but
+   nothing deploys except `main`.
+4. **A second migration path.** D1 migrations are forward-only here —
+   there is no down-migration, so a bad one is fixed by writing another.

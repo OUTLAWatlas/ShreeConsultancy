@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { formatINR } from '../lib/mockData';
 import { useCanWrite } from './RoleContext';
+import { api } from '../lib/api';
 
 const KIND_LABEL = { cad: 'CAD file', proposal: 'Proposal PDF', invoice: 'Final Invoice PDF' };
 
@@ -31,7 +32,7 @@ export default function ProjectDrawer({ project, onClose, onAddLedgerItem, onMar
     setFilesNote('');
     setStatus('');
 
-    fetch(`/api/projects/${projectId}/files`)
+    api(`/projects/${projectId}/files`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Could not load files.');
@@ -113,7 +114,7 @@ export default function ProjectDrawer({ project, onClose, onAddLedgerItem, onMar
       // and that's fine — the download above already succeeded, so say
       // what the user actually lost rather than claiming an error.
       try {
-        const res = await fetch(`/api/projects/${project.id}/documents`, {
+        const res = await api(`/projects/${project.id}/documents`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ kind, filename, contentBase64: doc.output('datauristring') }),
@@ -143,7 +144,7 @@ export default function ProjectDrawer({ project, onClose, onAddLedgerItem, onMar
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await fetch(`/api/projects/${project.id}/files`, {
+      const res = await api(`/projects/${project.id}/files`, {
         method: 'POST',
         body: formData,
       });
@@ -160,7 +161,7 @@ export default function ProjectDrawer({ project, onClose, onAddLedgerItem, onMar
 
   async function handleDownload(file) {
     try {
-      const res = await fetch(`/api/projects/${project.id}/files/download?fileId=${file.id}`);
+      const res = await api(`/projects/${project.id}/files/download?fileId=${file.id}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not get a download link.');
       window.open(data.url, '_blank', 'noopener');
@@ -173,7 +174,7 @@ export default function ProjectDrawer({ project, onClose, onAddLedgerItem, onMar
     const previous = files;
     setFiles((prev) => prev.filter((f) => f.id !== file.id));
     try {
-      const res = await fetch(`/api/projects/${project.id}/files`, {
+      const res = await api(`/projects/${project.id}/files`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileId: file.id }),
@@ -204,7 +205,7 @@ export default function ProjectDrawer({ project, onClose, onAddLedgerItem, onMar
     setDispatching(true);
     setStatus('');
     try {
-      const res = await fetch('/api/dispatch', {
+      const res = await api('/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

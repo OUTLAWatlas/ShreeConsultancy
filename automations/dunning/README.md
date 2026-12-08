@@ -11,7 +11,7 @@ the due date, or 5 days after. If so, it tells the backend to send the
 reminder — the backend looks up the project's contact email and sends it
 via Resend itself, then updates the reminder count and flips the invoice
 to "overdue" once it's past due. This script holds no email-provider
-secret at all; that lives only in `backend/.env`.
+secret at all; that lives only in the API Worker's secrets.
 
 ## Setup
 ```

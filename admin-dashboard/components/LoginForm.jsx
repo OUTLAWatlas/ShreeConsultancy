@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import ThemeToggle from './ThemeToggle';
+import { api } from '../lib/api';
 
 export default function LoginForm() {
   const [credentials, setCredentials] = useState({ email: '', password: '' });
@@ -14,7 +15,7 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await api('/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(credentials),

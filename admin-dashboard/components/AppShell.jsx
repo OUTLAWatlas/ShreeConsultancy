@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import ThemeToggle from './ThemeToggle';
+import { api } from '../lib/api';
 
 const TABS = [
   { href: '/dashboard', label: 'Pipeline' },
@@ -15,7 +16,7 @@ export default function AppShell({ email, role, children }) {
   const pathname = usePathname();
 
   async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await api('/auth/logout', { method: 'POST' });
     window.location.href = '/login';
   }
 

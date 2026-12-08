@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { formatINR } from '../lib/mockData';
+import { api } from '../lib/api';
+import { useResource } from '../lib/useResource';
 import PipelineBoard from './PipelineBoard';
 import ProjectDrawer from './ProjectDrawer';
 import NewProjectModal from './NewProjectModal';
 import { useCanWrite } from './RoleContext';
 
-// Prisma's shape (ledgerEntries, proposalGenerated, invoiceGenerated) is
+// The API's shape (ledgerEntries, proposalGenerated, invoiceGenerated) is
 // translated to the shape the board/drawer components already expect
 // (ledger, documents.proposal/invoice) here, in one place, so those
 // components don't need to know or care that a database exists.
@@ -26,12 +28,16 @@ function toClientShape(p) {
   };
 }
 
-export default function PipelineClient({ initialProjects }) {
-  const [projects, setProjects] = useState(initialProjects.map(toClientShape));
+export default function PipelineClient() {
+  const [projects, setProjects, loadError] = useResource('/projects', (data) =>
+    (data.projects || []).map(toClientShape)
+  );
   const canWrite = useCanWrite();
   const [selectedId, setSelectedId] = useState(null);
   const [syncError, setSyncError] = useState('');
   const [showNewProject, setShowNewProject] = useState(false);
+
+  if (!projects) return <p className="text-xs text-fg/30">loading pipeline…</p>;
 
   const selectedProject = projects.find((p) => p.id === selectedId) || null;
 
@@ -44,7 +50,7 @@ export default function PipelineClient({ initialProjects }) {
 
   async function patchProject(id, data) {
     try {
-      const res = await fetch(`/api/projects/${id}`, {
+      const res = await api(`/projects/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
@@ -76,7 +82,7 @@ export default function PipelineClient({ initialProjects }) {
       )
     );
     try {
-      const res = await fetch(`/api/projects/${projectId}/ledger`, {
+      const res = await api(`/projects/${projectId}/ledger`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(entry),
@@ -112,9 +118,9 @@ export default function PipelineClient({ initialProjects }) {
 
   return (
     <div className="-m-6">
-      {syncError && (
+      {(syncError || loadError) && (
         <p className="border-b border-warn/40 bg-warn/10 px-4 py-2 text-xs text-warn">
-          {syncError}
+          {syncError || loadError}
         </p>
       )}
 

@@ -1,0 +1,19 @@
+{
+  "name": "shree-consultancy-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "migrate:local": "wrangler d1 migrations apply shree-consultancy --local",
+    "migrate:remote": "wrangler d1 migrations apply shree-consultancy --remote",
+    "hash-password": "node scripts/hash-password.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "hono": "^4.6.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

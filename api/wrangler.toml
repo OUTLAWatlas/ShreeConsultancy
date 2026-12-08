@@ -1,0 +1,48 @@
+name = "shree-consultancy-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Everything below sits inside Cloudflare's free tier at this app's volume:
+# 100k Worker requests/day, D1's 5GB + 5M row reads/day, R2's 10GB.
+
+# Non-secret config. These two origins are the CORS allowlist and the CSRF
+# check — the deployed URLs of public-site and admin-dashboard. Keep them
+# in step with each site's NEXT_PUBLIC_API_URL.
+[vars]
+PUBLIC_SITE_URL = "https://shreeconsultancy.com"
+ADMIN_URL = "https://admin.shreeconsultancy.com"
+
+# Secrets are NOT here — set them once with:
+#   npx wrangler secret put SESSION_SECRET      # long random string
+#   npx wrangler secret put AUTOMATION_TOKEN    # must match the GitHub secret
+#   npx wrangler secret put RESEND_API_KEY
+#   npx wrangler secret put EMAIL_FROM
+
+# Create with: npx wrangler d1 create shree-consultancy
+# then paste the id it prints over the placeholder below.
+[[d1_databases]]
+binding = "DB"
+database_name = "shree-consultancy"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Create with: npx wrangler r2 bucket create shree-consultancy-files
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "shree-consultancy-files"
+
+# Cloudflare's rate limiter. A Worker shares no memory between isolates,
+# so the in-memory counters this replaced never actually limited anything;
+# these are counted at the edge instead and cost nothing.
+# namespace_id is just a label, unique per limiter within this Worker.
+[[ratelimits]]
+name = "LOGIN_LIMIT"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "LEAD_LIMIT"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }
+
+[observability]
+enabled = true

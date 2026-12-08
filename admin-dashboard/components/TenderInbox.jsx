@@ -2,14 +2,16 @@
 
 import { useState } from 'react';
 import { formatINR } from '../lib/mockData';
+import { api } from '../lib/api';
+import { useResource } from '../lib/useResource';
 import { useCanWrite } from './RoleContext';
 
 const FILTERS = ['new', 'archived', 'converted'];
 
-export default function TenderInbox({ initialTenders = [] }) {
+export default function TenderInbox() {
   const canWrite = useCanWrite();
-  const [tenders, setTenders] = useState(() =>
-    initialTenders.map((t) => ({ ...t, deadline: String(t.deadline).slice(0, 10) }))
+  const [tenders, setTenders, loadError] = useResource('/tenders', (data) =>
+    (data.tenders || []).map((t) => ({ ...t, deadline: String(t.deadline).slice(0, 10) }))
   );
   const [filter, setFilter] = useState('new');
   const [error, setError] = useState('');
@@ -18,7 +20,7 @@ export default function TenderInbox({ initialTenders = [] }) {
     const previous = tenders;
     setTenders((prev) => prev.map((t) => (t.id === id ? { ...t, status: 'archived' } : t)));
     try {
-      const res = await fetch(`/api/tenders/${id}`, {
+      const res = await api(`/tenders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'archived' }),
@@ -37,7 +39,7 @@ export default function TenderInbox({ initialTenders = [] }) {
     const previous = tenders;
     setTenders((prev) => prev.map((t) => (t.id === id ? { ...t, status: 'converted' } : t)));
     try {
-      const res = await fetch(`/api/tenders/${id}`, {
+      const res = await api(`/tenders/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'convert' }),
@@ -50,11 +52,13 @@ export default function TenderInbox({ initialTenders = [] }) {
     }
   }
 
+  if (!tenders) return <p className="text-xs text-fg/30">loading tenders…</p>;
+
   const visible = tenders.filter((t) => t.status === filter);
 
   return (
     <div>
-      {error && <p className="mb-4 text-xs text-warn">{error}</p>}
+      {(error || loadError) && <p className="mb-4 text-xs text-warn">{error || loadError}</p>}
 
       <div className="mb-4 flex items-center justify-between">
         <p className="text-xs tracking-wide text-fg/40">

@@ -1,0 +1,19 @@
+# Local-only values for `wrangler dev`. Copy to .dev.vars (gitignored).
+# In production the secrets are set with `wrangler secret put` and the two
+# URLs come from [vars] in wrangler.toml — nothing here is committed.
+
+SESSION_SECRET=a-long-random-string-for-local-dev-only
+AUTOMATION_TOKEN=local-automation-token
+
+# Leave blank to work offline — emailing then fails with a clear message
+# instead of sending anything.
+RESEND_API_KEY=
+EMAIL_FROM=
+
+# These override wrangler.toml's production [vars] locally. They are the
+# CORS allowlist, so they have to match wherever the two frontends are
+# actually running, or the browser is refused.
+#   next dev:      admin :3001, public site :3000  (the usual case)
+#   wrangler dev:  whatever --port you gave each one
+ADMIN_URL=http://localhost:3001
+PUBLIC_SITE_URL=http://localhost:3000

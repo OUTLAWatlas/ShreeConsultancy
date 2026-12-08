@@ -1,10 +1,9 @@
-import { backendFetch } from '../../../lib/backendClient';
 import PipelineClient from '../../../components/PipelineClient';
 
+// A thin server component so this route keeps a real <title>; everything
+// below it renders and fetches in the browser.
 export const metadata = { title: 'Pipeline — Shree Consultancy Admin' };
-export const dynamic = 'force-dynamic'; // always show current data, never cache
 
-export default async function DashboardPage() {
-  const { data } = await backendFetch('/projects');
-  return <PipelineClient initialProjects={data.projects || []} />;
+export default function Page() {
+  return <PipelineClient />;
 }

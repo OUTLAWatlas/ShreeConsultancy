@@ -1,0 +1,12 @@
+# Static assets only — no `main`, so this Worker has no script and no
+# invocations to pay for. Cloudflare serves ./out straight from its edge.
+name = "shree-consultancy-site"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./out"
+# `next build` with output:'export' writes /dashboard.html, not
+# /dashboard/index.html, so let Cloudflare resolve either spelling.
+html_handling = "auto-trailing-slash"
+# Next generates 404.html; serve it for unknown paths.
+not_found_handling = "404-page"

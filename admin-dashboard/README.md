@@ -4,112 +4,95 @@ A separate Next.js app, deployed independently to `admin.shreeconsultancy.com`.
 The public site never contains any of this code, at build time or runtime —
 it's a different deployment entirely.
 
-**This app holds no database connection.** All data lives in the
-standalone `backend` service (see `/backend`); this app's own API routes
-are thin proxies that check the browser's session cookie, then forward
-the request to `backend` with a server-to-server key. See "How auth
-crosses the two services" below for why it's split this way.
+**This is a static export.** `next build` emits plain HTML/CSS/JS to
+`out/`; every page renders in the browser and fetches its own data from
+the API Worker (see `/api`). There is no Node server here, which is why
+there's no longer a proxy layer, no `SESSION_SECRET` and no
+server-to-server API key in this folder — the only thing it needs to know
+is where the API is.
 
 ## Setup
 ```
 npm install
-cp .env.local.example .env.local
-
-openssl rand -hex 32        # → SESSION_SECRET
-# BACKEND_API_KEY must be the exact same value set in backend/.env
+cp .env.local.example .env.local   # NEXT_PUBLIC_API_URL=http://localhost:8787
+npm run dev                        # runs on :3001 by default
 ```
 
-Admin accounts are not configured here — create one in `backend`:
-```
-cd ../backend && npm run create-admin -- you@example.com "your password" "Your Name"
-```
-
-```
-npm run dev                 # runs on :3001 by default
-```
-
-This needs `backend` running too (see `/backend/README.md`) — every tab,
-and login itself, reads through it.
+This needs the API Worker running too (`cd ../api && npm run dev`) — every
+tab, and login itself, reads through it. Admin accounts are created there:
+see `/api/README.md`.
 
 Sign in at `/login` with the email and password you just created.
 
 ## Tabs
 - **Pipeline** (`/dashboard`) — Kanban board. Drag cards between stages,
   toggle **blocked**, click a card for its detail drawer. The stats strip
-  above the board is computed from live data fetched through `backend`.
-- **Project detail drawer** — ledger entries persist via `backend`. The
+  above the board is computed from live data fetched from the API.
+- **Project detail drawer** — ledger entries persist via the API. The
   **Document Engine** still generates PDFs client-side via `jspdf`;
   marking a document generated is saved server-side, and generating the
   Final Invoice creates a real invoice record that shows up on the
-  Invoices tab. **Send to Client** now sends a real email via `backend`
+  Invoices tab. **Send to Client** sends a real email via the API
   (Resend) — the recipient defaults to the project's contact email if it
   has one (leads from the intake form do; manually-created or
   tender-converted projects don't, so you'll need to fill it in), and can
   optionally attach whichever PDF was just generated in this session.
 - **Tender Inbox** (`/tenders`) — **Convert** creates a project and marks
-  the tender converted, both persisted through `backend`.
+  the tender converted, both in one transaction.
 - **Invoices** (`/invoices`) — **Mark paid** persists. Reminder counts
-  come from the dunning service, via `backend`.
+  come from the dunning service.
 - **Team** (`/team`) — read-only.
 
-## How auth crosses the two services
+## How auth works
 
-The browser only ever talks to this app — never directly to `backend`.
-That's deliberate: the `admin_session` cookie is scoped to this subdomain
-only (no `domain` attribute, same as before), so it can't leak to the
-public site or be sent anywhere else, even by mistake. Widening that
-cookie's scope so the browser could call `backend` directly would have
-undone exactly the isolation the two-app split was built to guarantee.
+The browser calls the API Worker directly, with an httpOnly, HMAC-signed
+`admin_session` cookie the Worker sets at login. The cookie is scoped to
+the API's own hostname — this app never reads it, and couldn't: it's
+httpOnly, which is the point. A bundle-level XSS can make requests while
+the user is signed in, but it cannot steal the session and use it later.
 
-Instead: this app's API routes check the session cookie themselves
-(`lib/requireSession.js`), then make their own server-to-server request
-to `backend` with a static `x-api-key` header (`lib/backendClient.js`).
-`backend` trusts that key, not the browser — it has no idea what a
-session cookie even is.
+Because the dashboard and the API sit on different hostnames, the cookie
+is `SameSite=None`, so same-site-ness isn't what blocks a cross-site
+request. Two things do, both in the Worker: an explicit CORS allowlist
+(which is why `ADMIN_URL` there has to match this app's real origin), and
+a CSRF check on the one request type CORS doesn't preflight — the
+multipart file upload.
+
+**What changed when this became a static export:** Next middleware used to
+turn away unauthenticated requests before any HTML was served. There's no
+server left to do that, so `app/(protected)/layout.jsx` checks the session
+on mount instead and bounces to `/login` if there isn't one. That's a
+routing affordance, not access control — the shell markup is public, it
+contains no client data, and every request for actual data is refused by
+the Worker without a valid session.
 
 ## How the pieces fit together
-- `middleware.js` — checks every request except `/login` and
-  `/api/auth/*` for a valid `admin_session` cookie. Edge runtime.
-- `lib/session.js` — signs and verifies that cookie.
-- `lib/requireSession.js` — the in-handler session check every API route
-  calls before it does anything.
-- `lib/backendClient.js` — the one place `BACKEND_URL`/`BACKEND_API_KEY`
-  are used; every proxy route and every server-rendered page goes through
-  this instead of calling `fetch` directly.
-- `app/api/projects`, `/tenders`, `/invoices`, `/team` — thin proxies:
-  check session, forward to `backend`, return its response.
-- `app/api/auth/login/route.js` — rate-limits per email locally, then
-  calls `backend`'s `/auth/verify` to check the credentials against the
-  real `AdminUser` table, and issues the session cookie on success. This
-  is the one route that has to stay here rather than moving entirely to
-  `backend`, since issuing the cookie is inseparable from the browser
-  request that arrives here.
-- `app/api/dispatch/route.js` — thin proxy, same pattern as the other
-  routes: checks session, forwards to `backend`'s `/dispatch`, which
-  sends the real email.
+- `lib/api.js` — the single place the API's URL and `credentials:
+  'include'` live. A 401 outside `/auth` means the session expired, and
+  this is where that turns into a bounce to `/login`.
+- `lib/useResource.js` — loads one collection on mount, and hands back the
+  setter the tabs need for optimistic updates. This replaced the server
+  components that used to fetch and pass rows down as props.
+- `app/(protected)/layout.jsx` — the session check and the app shell.
+- `components/RoleContext.jsx` — shares the signed-in role with the tree
+  so write controls can be hidden from a viewer.
 
 ## What's still a placeholder, on purpose
 
-1. **No self-service password reset or roles yet.** Every `AdminUser` can
-   do everything — there's no "read-only" or "billing-only" role. Adding
-   one means adding a `role` column and checking it in `backend`'s
-   routes; the schema deliberately doesn't guess at what roles you'll
-   actually need yet.
-2. **No file storage.** Generated PDFs only exist in the browser and, for
-   the length of one dispatch request, in transit to Resend — they
-   aren't saved anywhere. Reopening a project's drawer later means
-   regenerating a document before you can email it again. CAD files
-   still need S3/R2 entirely from scratch.
-3. **The two in-memory rate limiters** (login here, leads in `backend`)
-   reset on restart and don't share state across multiple instances.
+1. **No self-service password reset.** Passwords are set and reset with
+   `npm run hash-password` in `/api` plus one `d1 execute`.
+2. **The Team tab is read-only.** It's the org chart, separate from
+   dashboard logins; editing it means adding write routes.
+3. **No optimistic-update reconciliation on reload.** A failed write rolls
+   the row back and says so, which is enough, but two people editing the
+   same project at once will overwrite each other last-write-wins.
 
 ## Deploying
-Deploy this as its own project (e.g. a Vercel project pointed at this
-subdirectory). Set `SESSION_SECRET`, `BACKEND_URL` (the deployed
-backend's URL), and `BACKEND_API_KEY` (matching backend's own env) in
-the host's environment settings. Create the first real login by running
-`npm run create-admin` against the deployed backend's database (or
-locally with `DATABASE_URL` pointed at production, for a one-off).
+Nothing to do by hand: pushing to `main` builds `out/` and uploads it to
+the `shree-consultancy-admin` Worker. See
+[../DEPLOYMENT.md](../DEPLOYMENT.md). `NEXT_PUBLIC_API_URL` is a GitHub
+Actions **variable**, because a static export bakes it into the bundle at
+build time.
 
 ## Theming
 
@@ -138,6 +121,6 @@ client components through `components/RoleContext.jsx`. A `viewer` sees
 every tab but no write controls, and the top bar shows a "read-only" badge
 so the missing buttons are explained rather than confusing.
 
-This is presentation only. The real enforcement is in the backend (see
-`backend/README.md`), which rejects writes from viewers regardless of what
-the UI renders.
+This is presentation only. The real enforcement is in the API Worker (see
+`api/README.md`), which rejects writes from viewers regardless of what the
+UI renders.

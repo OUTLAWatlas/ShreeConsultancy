@@ -1,7 +1,16 @@
-export default function TeamSettings({ team = [] }) {
+'use client';
+
+import { useResource } from '../lib/useResource';
+
+export default function TeamSettings() {
+  const [team, , loadError] = useResource('/team', (data) => data.team || []);
+
+  if (!team) return <p className="text-xs text-fg/30">loading team…</p>;
+
   return (
     <div>
       <p className="mb-4 text-xs tracking-wide text-fg/40">Org structure</p>
+      {loadError && <p className="mb-4 text-xs text-warn">{loadError}</p>}
 
       <div className="border border-fg/10">
         <div className="grid grid-cols-[1fr_160px_140px_140px_90px] gap-3 border-b border-fg/10 px-3 py-2 text-[10px] tracking-wide text-fg/30">
@@ -35,7 +44,7 @@ export default function TeamSettings({ team = [] }) {
       <p className="mt-3 text-[10px] text-fg/30">
         This view is read-only — editing roles and assigning draftsmen to projects are natural next
         additions. Note this is the org chart, separate from dashboard logins, which are managed
-        with <span className="text-fg/50">npm run create-admin</span> in the backend.
+        with <span className="text-fg/50">npm run hash-password</span> in /api.
       </p>
     </div>
   );

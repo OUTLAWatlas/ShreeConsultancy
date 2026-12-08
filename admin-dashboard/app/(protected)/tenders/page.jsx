@@ -1,10 +1,9 @@
-import { backendFetch } from '../../../lib/backendClient';
 import TenderInbox from '../../../components/TenderInbox';
 
+// A thin server component so this route keeps a real <title>; everything
+// below it renders and fetches in the browser.
 export const metadata = { title: 'Tender Inbox — Shree Consultancy Admin' };
-export const dynamic = 'force-dynamic';
 
-export default async function TendersPage() {
-  const { data } = await backendFetch('/tenders');
-  return <TenderInbox initialTenders={data.tenders || []} />;
+export default function Page() {
+  return <TenderInbox />;
 }

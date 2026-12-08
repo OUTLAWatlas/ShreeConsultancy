@@ -1,10 +1,9 @@
-import { backendFetch } from '../../../lib/backendClient';
 import InvoiceList from '../../../components/InvoiceList';
 
+// A thin server component so this route keeps a real <title>; everything
+// below it renders and fetches in the browser.
 export const metadata = { title: 'Invoices — Shree Consultancy Admin' };
-export const dynamic = 'force-dynamic';
 
-export default async function InvoicesPage() {
-  const { data } = await backendFetch('/invoices');
-  return <InvoiceList initialInvoices={data.invoices || []} />;
+export default function Page() {
+  return <InvoiceList />;
 }

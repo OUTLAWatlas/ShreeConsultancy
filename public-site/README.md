@@ -10,9 +10,13 @@ for anyone to find in this app's JS bundle even if they go looking.
 ## Setup
 ```
 npm install
-cp .env.local.example .env.local   # set NEXT_PUBLIC_ADMIN_URL for local dev
+cp .env.local.example .env.local   # NEXT_PUBLIC_API_URL + NEXT_PUBLIC_ADMIN_URL
 npm run dev
 ```
+
+This is a **static export** — `next build` emits plain HTML/CSS/JS to
+`out/`, which Cloudflare serves as static assets. The only backend call it
+makes is the intake form POSTing a lead to the API Worker (see `/api`).
 
 ## Content notes
 - Team section leads with Suhas Patil (Founder & Principal), followed by the
@@ -25,6 +29,10 @@ npm run dev
   real project history and company profile.
 
 ## Deploying
-Any Next.js host works (Vercel, etc.). Point `shreeconsultancy.com` at this
-deployment and set `NEXT_PUBLIC_ADMIN_URL=https://admin.shreeconsultancy.com`
-in the host's environment settings.
+Nothing to do by hand: pushing to `main` builds `out/` and uploads it to
+the `shree-consultancy-site` Worker. See
+[../DEPLOYMENT.md](../DEPLOYMENT.md).
+
+The `NEXT_PUBLIC_*` values are GitHub Actions **variables**, not host
+environment settings, because a static export bakes them into the bundle
+at build time.

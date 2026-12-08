@@ -1,58 +1,66 @@
 # Shree Consultancy — Repo Structure
 
-Four independently-deployable pieces:
+Everything runs on Cloudflare. Three deployable pieces plus two scheduled
+scripts:
 
 ```
 shree-consultancy/
-  public-site/          → deploy to shreeconsultancy.com
-  admin-dashboard/       → deploy to admin.shreeconsultancy.com (Next.js UI only — no DB)
-  backend/               → deploy to api.shreeconsultancy.com (Express + Prisma + Postgres)
+  public-site/           → shreeconsultancy.com      (static export, Workers assets)
+  admin-dashboard/       → admin.shreeconsultancy.com (static export, Workers assets)
+  api/                   → api.shreeconsultancy.com   (Hono Worker + D1 + R2)
   automations/
-    tender-scraper/      → standalone script, run on a nightly cron
-    dunning/               → standalone script, run on a daily cron
+    tender-scraper/      → standalone script, nightly cron on GitHub Actions
+    dunning/             → standalone script, daily cron on GitHub Actions
 ```
 
-## Why this split
-`backend` is the only piece that talks to Postgres. `admin-dashboard`,
-`tender-scraper`, and `dunning` all reach it over plain HTTP, each with
-its own auth:
+**Running cost: $0/month plus the domain**, at this app's volume. See
+[DEPLOYMENT.md](./DEPLOYMENT.md).
 
-- **admin-dashboard → backend**: server-to-server only, using a static
-  `x-api-key`. The browser never talks to `backend` directly — it only
-  ever talks to `admin-dashboard`, whose session cookie stays scoped to
-  the admin subdomain exactly as before. See
-  `admin-dashboard/README.md` → "How auth crosses the two services" for
-  why it's built this way rather than sharing the cookie across
-  subdomains.
-- **public-site → backend**: the intake form POSTs a lead straight to
-  `backend`'s public `/leads` route (CORS-scoped to the public site's
-  origin, rate-limited). No admin-dashboard involvement.
-- **tender-scraper / dunning → backend**: a separate shared secret,
-  `x-automation-token`, distinct from admin-dashboard's key so either can
-  be rotated independently.
+## How it fits together
 
-The public site's JS bundle still contains no admin code whatsoever —
-that property is unchanged.
+Both frontends are **static exports** — `next build` emits plain
+HTML/CSS/JS, every page renders in the browser, and Cloudflare serves the
+files as static assets. Static asset requests don't invoke a Worker, so
+the two sites cost nothing to serve however much they're read.
+
+That means neither site has a server of its own, so `api` is the only
+thing that holds data or secrets. All three callers reach it over HTTPS,
+each with its own credential:
+
+- **admin-dashboard → api**: the browser calls `api` directly with an
+  httpOnly, HMAC-signed session cookie that `api` issued at login. There
+  used to be a Next.js server in the middle holding a server-to-server
+  API key; with no server left, that hop and its key are gone.
+- **public-site → api**: the intake form POSTs a lead straight to the
+  public `/leads` route (CORS-scoped to the site's origin, rate-limited).
+- **tender-scraper / dunning → api**: a separate shared secret,
+  `x-automation-token`, so it can be rotated independently of anything
+  else.
+
+The public site's JS bundle contains no admin code whatsoever — they are
+separate builds and separate deployments.
 
 ## Local development
-```
-cd backend && npm install
-cp .env.example .env                    # see backend/README.md for each var
-npx prisma migrate dev --name init
-npm run seed
-npm run create-admin -- you@example.com "your password" "Your Name"
-npm run dev                             # localhost:4000
+
+```bash
+cd api && npm install
+cp .dev.vars.example .dev.vars          # see api/README.md for each value
+npm run migrate:local                   # local SQLite, no Docker needed
+npm run hash-password -- you@example.com admin "Your Name"
+# paste the SQL it prints:
+npx wrangler d1 execute shree-consultancy --local --command "<sql>"
+npm run dev                             # localhost:8787
 
 cd ../admin-dashboard && npm install
-cp .env.local.example .env.local        # BACKEND_URL=http://localhost:4000, same BACKEND_API_KEY
+cp .env.local.example .env.local        # NEXT_PUBLIC_API_URL=http://localhost:8787
 npm run dev                             # localhost:3001
 
 cd ../public-site && npm install
-cp .env.local.example .env.local        # NEXT_PUBLIC_API_URL=http://localhost:4000
+cp .env.local.example .env.local        # NEXT_PUBLIC_API_URL=http://localhost:8787
 npm run dev                             # localhost:3000
 
 cd ../automations/tender-scraper && npm install && npx playwright install chromium
-cp .env.example .env                    # BACKEND_URL=http://localhost:4000, same AUTOMATION_TOKEN
+cp .env.example .env                    # BACKEND_URL=http://localhost:8787, same AUTOMATION_TOKEN
 npm start                               # run manually, or on a cron
 
 cd ../dunning && npm install
@@ -60,18 +68,17 @@ cp .env.example .env
 npm start
 ```
 
+`next dev` still runs a dev server locally — that's just the dev
+experience. `next build` is what produces the static `out/` directory
+that actually gets deployed.
+
 ## Deployment
 
-**Full step-by-step guide: [DEPLOYMENT.md](./DEPLOYMENT.md).** The summary below is orientation only.
-- **backend** needs a long-lived Node host (Railway, Render, Fly.io, a
-  VM/container — a `Dockerfile` is included) and a Postgres database
-  (`DATABASE_URL`).
-- **public-site** and **admin-dashboard** each deploy as their own
-  Next.js project (e.g. two Vercel projects pointed at this repo with
-  different Root Directories).
-- **tender-scraper** and **dunning** aren't web apps — they run wherever
-  you already run scheduled jobs (a small VM with cron, a scheduled
-  GitHub Actions workflow, a serverless cron product), calling the
-  deployed `backend`'s API.
+**Every push to `main` deploys itself** — `.github/workflows/deploy.yml`
+tests the Worker, applies any new D1 migration, deploys the Worker, then
+builds and deploys both sites. Nothing is uploaded by hand.
+
+Full first-time setup, including the Cloudflare resources and the four
+secrets: **[DEPLOYMENT.md](./DEPLOYMENT.md)**.
 
 See each folder's own README for the details specific to that piece.

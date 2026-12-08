@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { STAGES } from '../lib/mockData';
+import { api } from '../lib/api';
 
 const DISCIPLINES = ['Electrical', 'Civil', 'Structural'];
 
@@ -27,7 +28,7 @@ export default function NewProjectModal({ onClose, onCreated }) {
 
     setSaving(true);
     try {
-      const res = await fetch('/api/projects', {
+      const res = await api('/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...form, value: Number(form.value) }),

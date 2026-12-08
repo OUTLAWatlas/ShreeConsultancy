@@ -5,7 +5,7 @@ import { useState } from 'react';
 // The backend service's URL. The form posts leads straight there —
 // cross-origin, CORS-scoped to this site's origin on the backend side —
 // without going through admin-dashboard at all.
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
 
 const STEPS = ['project', 'scale', 'contact'];
 
