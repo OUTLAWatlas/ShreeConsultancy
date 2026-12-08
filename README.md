@@ -5,9 +5,9 @@ scripts:
 
 ```
 shree-consultancy/
-  public-site/           → shreeconsultancy.com      (static export, Workers assets)
-  admin-dashboard/       → admin.shreeconsultancy.com (static export, Workers assets)
-  api/                   → api.shreeconsultancy.com   (Hono Worker + D1 + R2)
+  public-site/           → shreeconsultancy.tech        (static export, Workers assets)
+  admin-dashboard/       → admins.shreeconsultancy.tech (static export, Workers assets)
+  api/                   → api.shreeconsultancy.tech    (Hono Worker + D1 + R2)
   automations/
     tender-scraper/      → standalone script, nightly cron on GitHub Actions
     dunning/             → standalone script, daily cron on GitHub Actions

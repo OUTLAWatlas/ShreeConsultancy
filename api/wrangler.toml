@@ -2,15 +2,27 @@ name = "shree-consultancy-api"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
+# workers.dev is off: the custom domain below is the only route. Per-version
+# preview URLs are off: they would expose this authenticated API on extra
+# unpredictable hostnames, where the session cookie's origin no longer
+# matches the CORS allowlist below.
+preview_urls = false
+
+# Cloudflare creates the DNS record and the certificate for this.
+routes = [
+  { pattern = "api.shreeconsultancy.tech", custom_domain = true }
+]
+
 # Everything below sits inside Cloudflare's free tier at this app's volume:
 # 100k Worker requests/day, D1's 5GB + 5M row reads/day, R2's 10GB.
 
-# Non-secret config. These two origins are the CORS allowlist and the CSRF
-# check — the deployed URLs of public-site and admin-dashboard. Keep them
-# in step with each site's NEXT_PUBLIC_API_URL.
+# Non-secret config. These two origins ARE the CORS allowlist and the CSRF
+# check, so each must be the matching site's real origin, exactly. Keep them
+# in step with each site's NEXT_PUBLIC_API_URL; change one without
+# redeploying this Worker and every dashboard tab fails CORS.
 [vars]
-PUBLIC_SITE_URL = "https://shreeconsultancy.com"
-ADMIN_URL = "https://admin.shreeconsultancy.com"
+PUBLIC_SITE_URL = "https://shreeconsultancy.tech"
+ADMIN_URL = "https://admins.shreeconsultancy.tech"
 
 # Secrets are NOT here — set them once with:
 #   npx wrangler secret put SESSION_SECRET      # long random string
@@ -23,7 +35,7 @@ ADMIN_URL = "https://admin.shreeconsultancy.com"
 [[d1_databases]]
 binding = "DB"
 database_name = "shree-consultancy"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "2563850b-d074-4b0d-a56d-5cca8f6cc804"
 
 # Create with: npx wrangler r2 bucket create shree-consultancy-files
 [[r2_buckets]]

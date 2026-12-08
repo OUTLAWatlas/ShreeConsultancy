@@ -31,25 +31,33 @@ openssl rand -hex 32   # SESSION_SECRET    (the Worker only)
 openssl rand -hex 32   # AUTOMATION_TOKEN  (the Worker + GitHub Actions)
 ```
 
+On Windows, `openssl` is on Git Bash's PATH but not PowerShell's. The
+PowerShell equivalent, run twice:
+
+```powershell
+[Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()
+```
+
 `AUTOMATION_TOKEN` has to match in both places or the nightly jobs 401.
 
 ---
 
 ## 1. Domain
 
-Buy `shreeconsultancy.com` at **Cloudflare Registrar**
-(dash.cloudflare.com → Domain Registration). It sells at cost with no
-renewal markup, and Cloudflare is then already its DNS provider — nothing
-to transfer.
+`shreeconsultancy.tech` is already on this Cloudflare account, so its DNS
+is Cloudflare's and there is nothing to transfer. If you ever move to
+another domain, buying it at **Cloudflare Registrar** (dash.cloudflare.com
+→ Domain Registration) keeps that true — it sells at cost with no renewal
+markup.
 
-Nothing to configure yet. Step 5 attaches each subdomain to its Worker,
-and Cloudflare writes the DNS records itself:
+Nothing to configure here. Each Worker claims its own hostname on deploy
+(see step 5), and Cloudflare writes the DNS record itself:
 
 | Subdomain | Worker |
 |---|---|
-| `shreeconsultancy.com` | `shree-consultancy-site` |
-| `admin.shreeconsultancy.com` | `shree-consultancy-admin` |
-| `api.shreeconsultancy.com` | `shree-consultancy-api` |
+| `shreeconsultancy.tech` | `shree-consultancy-site` |
+| `admins.shreeconsultancy.tech` | `shree-consultancy-admin` |
+| `api.shreeconsultancy.tech` | `shree-consultancy-api` |
 
 ---
 
@@ -81,7 +89,7 @@ wrangler d1 migrations apply shree-consultancy --remote
 
 ## 3. Email (Resend)
 
-1. Sign up at resend.com and add `shreeconsultancy.com` as a domain.
+1. Sign up at resend.com and add `shreeconsultancy.tech` as a domain.
 2. It gives you DKIM/SPF records — add them in Cloudflare DNS.
 3. Wait for verification, then create an API key.
 
@@ -98,7 +106,7 @@ From `api/`:
 wrangler secret put SESSION_SECRET      # the one you generated
 wrangler secret put AUTOMATION_TOKEN    # the one you generated
 wrangler secret put RESEND_API_KEY
-wrangler secret put EMAIL_FROM          # e.g. Shree Consultancy <billing@shreeconsultancy.com>
+wrangler secret put EMAIL_FROM          # e.g. Shree Consultancy <billing@shreeconsultancy.tech>
 ```
 
 These live only in Cloudflare — never in the repo, never in a build.
@@ -128,27 +136,50 @@ Secrets:
 |---|---|
 | `CLOUDFLARE_API_TOKEN` | dash.cloudflare.com → My Profile → API Tokens → **Create Token** → "Edit Cloudflare Workers" template, then add **D1: Edit** |
 | `CLOUDFLARE_ACCOUNT_ID` | the Workers & Pages overview page, right-hand sidebar |
-| `BACKEND_URL` | `https://api.shreeconsultancy.com` (used by the two cron jobs) |
+| `BACKEND_URL` | `https://api.shreeconsultancy.tech` (used by the two cron jobs) |
 | `AUTOMATION_TOKEN` | must match the Worker's exactly |
 
 Variables (not secrets — these get baked into the browser bundles):
 
 | Variable | Value |
 |---|---|
-| `NEXT_PUBLIC_API_URL` | `https://api.shreeconsultancy.com` |
-| `NEXT_PUBLIC_ADMIN_URL` | `https://admin.shreeconsultancy.com` |
-| `NEXT_PUBLIC_SITE_URL` | `https://shreeconsultancy.com` |
+| `NEXT_PUBLIC_API_URL` | `https://api.shreeconsultancy.tech` |
+| `NEXT_PUBLIC_ADMIN_URL` | `https://admins.shreeconsultancy.tech` |
+| `NEXT_PUBLIC_SITE_URL` | `https://shreeconsultancy.tech` |
 
 Now push to `main` (or **Actions → Deploy → Run workflow**). That runs the
 Worker's tests, applies any new migration, deploys the Worker, then builds
 both sites and uploads them. From here on, that is the whole deployment
 process.
 
-Finally, attach the domains. For each of the three Workers:
-dash.cloudflare.com → **Workers & Pages** → the Worker → **Settings** →
-**Domains & Routes** → **Add** → **Custom domain**. Cloudflare issues the
-certificate and writes the DNS record itself — there is no orange-cloud
-decision to make here, unlike pointing a domain at a third-party host.
+**Do not also connect the repo under Workers → Builds in the Cloudflare
+dashboard.** That is a second, competing deploy path: it clones the repo and
+runs one command at the repo root, where there is no `wrangler.toml` — so it
+fails with *"Could not detect a directory containing static files"* — and
+even configured per-Worker it would not run the tests or the D1 migrations.
+If it is already connected, delete the connection: **the Worker → Settings
+→ Build → Disconnect**. GitHub Actions deploys all three Workers.
+
+The domains need no clicking: each `wrangler.toml` declares its own, so
+`wrangler deploy` attaches it, writes the DNS record and issues the
+certificate.
+
+```toml
+routes = [
+  { pattern = "admins.shreeconsultancy.tech", custom_domain = true }
+]
+```
+
+Two things follow from that, and both have bitten this project:
+
+- Adding `routes` **disables `workers.dev`** for that Worker, so the
+  `*.workers.dev` URL stops answering. The custom domain becomes the only
+  route in, which is why it is worth confirming each hostname serves before
+  anything depends on it.
+- A Worker's own hostname is not enough. `ADMIN_URL` and `PUBLIC_SITE_URL`
+  in `api/wrangler.toml` are the API's CORS allowlist, so changing a site's
+  domain means editing those two and redeploying the API — otherwise the
+  dashboard loads and every tab fails CORS.
 
 ---
 
@@ -157,7 +188,7 @@ decision to make here, unlike pointing a domain at a third-party host.
 No account ships with this codebase. From `api/`:
 
 ```bash
-npm run hash-password -- you@shreeconsultancy.com admin "Your Name"
+npm run hash-password -- you@shreeconsultancy.tech admin "Your Name"
 ```
 
 It prompts for the password and prints an SQL statement. Run that:
@@ -179,7 +210,7 @@ starts empty — add rows the same way when you want content there.
 
 In order; each depends on the ones above it.
 
-- [ ] `curl https://api.shreeconsultancy.com/health` → `{"ok":true}`
+- [ ] `curl https://api.shreeconsultancy.tech/health` → `{"ok":true}`
 - [ ] Public site loads at the apex domain; the theme toggle survives a refresh
 - [ ] Submit the intake form → a new card appears in the dashboard's **New Leads** column
 - [ ] Sign in to the dashboard; all four tabs load (empty is fine, an error is not)

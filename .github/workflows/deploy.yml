@@ -12,6 +12,12 @@ concurrency:
   group: deploy-main
   cancel-in-progress: false
 
+# Wrangler reads these itself. They are set once here rather than on each
+# step so a new wrangler call can't be added without credentials.
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
 jobs:
   # The API goes first, and the sites wait on it — a freshly built frontend
   # should never be live against an API that predates it.
@@ -22,7 +28,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # Wrangler 4 requires Node >= 22.12. On 20 it refuses to start.
+          node-version: 22
           cache: npm
           cache-dependency-path: api/package-lock.json
       - run: npm ci
@@ -30,22 +37,21 @@ jobs:
       - run: npm test
         working-directory: api
 
+      # These call the wrangler that npm ci just installed, not a floating
+      # one. cloudflare/wrangler-action@v3 was here, but it installs its own
+      # wrangler (3.90.0) over the pinned version, and wrangler 3 doesn't
+      # understand [[ratelimits]] — it warns and drops the bindings, so the
+      # login and lead limiters would go live doing nothing.
+
       # Idempotent: D1 records which migrations have run, so this is a
       # no-op on a push that didn't add one.
       - name: Apply D1 migrations
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: api
-          command: d1 migrations apply shree-consultancy --remote
+        run: npx wrangler d1 migrations apply shree-consultancy --remote
+        working-directory: api
 
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: api
-          command: deploy
+      - name: Deploy the Worker
+        run: npx wrangler deploy
+        working-directory: api
 
   # Both sites build and deploy identically — static export to ./out, then
   # an assets-only Worker upload.
@@ -61,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - run: npm ci
@@ -78,9 +84,8 @@ jobs:
           NEXT_PUBLIC_ADMIN_URL: ${{ vars.NEXT_PUBLIC_ADMIN_URL }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
 
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: ${{ matrix.app }}
-          command: deploy
+      # Neither site has wrangler as a dependency — it is only ever used
+      # here and by `npm run deploy`, so the major is pinned inline instead.
+      - name: Upload the static assets
+        run: npx --yes wrangler@4 deploy
+        working-directory: ${{ matrix.app }}

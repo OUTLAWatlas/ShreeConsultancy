@@ -1,7 +1,7 @@
 import '../styles/globals.css';
 import { THEME_INIT_SCRIPT } from '../lib/theme';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://shreeconsultancy.com';
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://shreeconsultancy.tech';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),

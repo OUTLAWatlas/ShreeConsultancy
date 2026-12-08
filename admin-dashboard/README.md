@@ -1,6 +1,6 @@
 # Shree Consultancy — Admin Dashboard
 
-A separate Next.js app, deployed independently to `admin.shreeconsultancy.com`.
+A separate Next.js app, deployed independently to `admins.shreeconsultancy.tech`.
 The public site never contains any of this code, at build time or runtime —
 it's a different deployment entirely.
 

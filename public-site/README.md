@@ -1,6 +1,6 @@
 # Shree Consultancy — Public Site
 
-The marketing landing page. Deploy this to `shreeconsultancy.com`.
+The marketing landing page. Deploy this to `shreeconsultancy.tech`.
 
 This app contains **zero admin code** — no dashboard component, no auth
 logic, nothing. The triple-click-logo easter egg just navigates the browser

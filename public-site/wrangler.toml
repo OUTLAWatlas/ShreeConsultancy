@@ -3,6 +3,11 @@
 name = "shree-consultancy-site"
 compatibility_date = "2026-12-01"
 
+# Cloudflare creates the DNS record and the certificate for this.
+routes = [
+  { pattern = "shreeconsultancy.tech", custom_domain = true }
+]
+
 [assets]
 directory = "./out"
 # `next build` with output:'export' writes /dashboard.html, not

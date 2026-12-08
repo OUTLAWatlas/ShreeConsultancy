@@ -3,6 +3,11 @@
 name = "shree-consultancy-admin"
 compatibility_date = "2026-12-01"
 
+# Cloudflare creates the DNS record and the certificate for this.
+routes = [
+  { pattern = "admins.shreeconsultancy.tech", custom_domain = true }
+]
+
 [assets]
 directory = "./out"
 html_handling = "auto-trailing-slash"
